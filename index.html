@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+<title>風神録 Lunatic</title>
+<link rel="icon" href="https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcTAycOq5BxpzLitBIHMmgDiFTQRf0nCPJ1ilg&s" sizes="16×16" type="image/png" />
+<style>
+body{margin:0;background:#000;overflow:hidden;font-family:sans-serif}
+canvas{display:block;margin:0 auto;background:#000}
+#autoBtn{
+ position:fixed;right:10px;bottom:60px;
+ padding:10px 16px;font-size:16px;
+ border:none;border-radius:10px;
+ background:#111;color:#0ff;opacity:.9;
+}
+#help{
+ position:fixed;left:0;right:0;bottom:10px;
+ text-align:center;color:#fff;font-size:13px;opacity:.8;
+}
+</style>
+</head>
+<body>
+
+<canvas id="game"></canvas>
+<button id="autoBtn">AUTO: ON</button>
+<div id="help">PC: 矢印 / Shift / X ｜ スマホ: スワイプ移動・2本指ボム</div>
+
+<script>
+const canvas=document.getElementById("game");
+const ctx=canvas.getContext("2d");
+
+function resize(){
+ const w=innerWidth,h=innerHeight,dpr=devicePixelRatio||1;
+ canvas.style.width=w+"px";
+ canvas.style.height=h+"px";
+ canvas.width=w*dpr; canvas.height=h*dpr;
+ ctx.setTransform(dpr,0,0,dpr,0,0);
+}
+resize(); addEventListener("resize",resize);
+
+const BASE_W=480, BASE_H=720;
+const sx=x=>x/BASE_W*canvas.clientWidth;
+const sy=y=>y/BASE_H*canvas.clientHeight;
+
+/* ===== Player ===== */
+const player={x:240,y:620,r:3,lives:3,inv:0};
+const keys={};
+let autoFire=true;
+
+document.onkeydown=e=>{
+ keys[e.key]=true;
+ if(e.key==="x") toggleAuto();
+};
+document.onkeyup=e=>keys[e.key]=false;
+
+canvas.addEventListener("touchmove",e=>{
+ const t=e.touches[0],r=canvas.getBoundingClientRect();
+ player.x=(t.clientX-r.left)/r.width*BASE_W;
+ player.y=(t.clientY-r.top)/r.height*BASE_H;
+});
+canvas.addEventListener("touchstart",e=>{
+ if(e.touches.length===2) enemyBullets=[];
+});
+
+const autoBtn=document.getElementById("autoBtn");
+autoBtn.onclick=toggleAuto;
+function toggleAuto(){
+ autoFire=!autoFire;
+ autoBtn.textContent="AUTO: "+(autoFire?"ON":"OFF");
+}
+
+/* ===== Shots ===== */
+let shots=[],enemyBullets=[];
+function shoot(){
+ const slow=keys["Shift"];
+ if(slow){
+   [-8,0,8].forEach(o=>shots.push({x:player.x+o,y:player.y,vx:0,vy:-9}));
+ }else{
+   [-22,-11,0,11,22].forEach(o=>shots.push({x:player.x+o,y:player.y,vx:0,vy:-8}));
+ }
+}
+
+/* ===== Boss ===== */
+const boss={x:240,y:140};
+let timer=0;
+
+/* ===== Lunatic Danmaku ===== */
+function circle(){
+ for(let i=0;i<80;i++){
+  const a=i*2*Math.PI/80 + timer*0.03;
+  enemyBullets.push({x:boss.x,y:boss.y,vx:Math.cos(a)*3.6,vy:Math.sin(a)*3.6});
+ }
+}
+
+function aimed(){
+ const dx=player.x-boss.x,dy=player.y-boss.y;
+ const d=Math.hypot(dx,dy);
+ enemyBullets.push({x:boss.x,y:boss.y,vx:dx/d*6,vy:dy/d*6});
+}
+
+function spiral(){
+ for(let i=0;i<40;i++){
+  const a=timer*0.12+i*0.2;
+  enemyBullets.push({x:boss.x,y:boss.y,vx:Math.cos(a)*2.5,vy:Math.sin(a)*2.5});
+ }
+}
+
+/* ⭐ 星型高速弾 ⭐ */
+function starBurst(){
+ const points=5;
+ const base=timer*0.08;
+ for(let i=0;i<points;i++){
+   const a=base+i*2*Math.PI/points;
+   const sxp=boss.x+Math.cos(a)*20;
+   const syp=boss.y+Math.sin(a)*20;
+
+   // 星の辺方向に高速弾
+   for(let j=0;j<2;j++){
+     const ang=a + (j?Math.PI/5:-Math.PI/5);
+     enemyBullets.push({
+       x:sxp,y:syp,
+       vx:Math.cos(ang)*5.5,
+       vy:Math.sin(ang)*5.5
+     });
+   }
+
+   // 頂点から自機狙い
+   const dx=player.x-sxp,dy=player.y-syp;
+   const d=Math.hypot(dx,dy);
+   enemyBullets.push({
+     x:sxp,y:syp,
+     vx:dx/d*6,
+     vy:dy/d*6
+   });
+ }
+}
+
+/* ===== Loop ===== */
+function update(){
+ timer++;
+
+ boss.x = 240 + Math.sin(timer*0.04)*160;
+
+ let sp=keys["Shift"]?2:4;
+ if(keys["ArrowLeft"])player.x-=sp;
+ if(keys["ArrowRight"])player.x+=sp;
+ if(keys["ArrowUp"])player.y-=sp;
+ if(keys["ArrowDown"])player.y+=sp;
+
+ player.x=Math.max(10,Math.min(BASE_W-10,player.x));
+ player.y=Math.max(10,Math.min(BASE_H-10,player.y));
+
+ if(autoFire && timer%5===0) shoot();
+
+ if(timer%18===0) circle();
+ if(timer%14===0) aimed();
+ if(timer%60===0) spiral();
+ if(timer%45===0) starBurst();
+
+ shots.forEach(s=>s.y+=s.vy);
+ enemyBullets.forEach(b=>{b.x+=b.vx;b.y+=b.vy});
+
+ shots=shots.filter(s=>s.y>0);
+ enemyBullets=enemyBullets.filter(b=>b.y<BASE_H&&b.x>0&&b.x<BASE_W);
+
+ if(player.inv>0) player.inv--;
+
+ enemyBullets.forEach(b=>{
+   const dx=b.x-player.x,dy=b.y-player.y;
+   if(dx*dx+dy*dy<player.r*player.r && player.inv<=0){
+     player.lives--;
+     player.inv=120;
+     enemyBullets=[];
+   }
+ });
+
+ if(enemyBullets.length>1100){
+   enemyBullets.splice(0,enemyBullets.length-1100);
+ }
+}
+
+function draw(){
+ ctx.fillStyle="rgba(0,0,0,0.25)";
+ ctx.fillRect(0,0,canvas.clientWidth,canvas.clientHeight);
+
+ ctx.fillStyle="cyan";
+ ctx.beginPath();
+ ctx.arc(sx(player.x),sy(player.y),6,0,Math.PI*2);
+ ctx.fill();
+
+ if(keys["Shift"]){
+   ctx.fillStyle="red";
+   ctx.beginPath();
+   ctx.arc(sx(player.x),sy(player.y),player.r,0,Math.PI*2);
+   ctx.fill();
+ }
+
+ ctx.fillStyle="purple";
+ ctx.beginPath();
+ ctx.arc(sx(boss.x),sy(boss.y),30,0,Math.PI*2);
+ ctx.fill();
+
+ ctx.fillStyle="white";
+ shots.forEach(s=>ctx.fillRect(sx(s.x)-2,sy(s.y)-6,4,8));
+
+ ctx.fillStyle="magenta";
+ enemyBullets.forEach(b=>{
+   ctx.beginPath();
+   ctx.arc(sx(b.x),sy(b.y),4,0,Math.PI*2);
+   ctx.fill();
+ });
+
+ ctx.fillStyle="#fff";
+ ctx.fillText("Lives:"+player.lives,10,20);
+}
+
+function loop(){update();draw();requestAnimationFrame(loop);}
+loop();
+</script>
+</body>
+</html>
